@@ -83,6 +83,7 @@ jobs:
 
           ./scripts/config --file out/.config \
             -d CORESIGHT \
+            -e QTI_BATTERY_CHARGER \
             -e KSU \
             -e KSU_SUSFS \
             -e KSU_SUSFS_SUS_PATH \
