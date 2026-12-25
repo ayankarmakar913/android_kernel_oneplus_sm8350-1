@@ -65,6 +65,14 @@ jobs:
                           os.makedirs(p, exist_ok=True)
                           open(os.path.join(p, "Makefile"), "w").close()
                           open(os.path.join(p, "Kconfig"), "w").close()
+          if os.path.isdir("techpack"):
+              for d in os.listdir("techpack"):
+                  dp = os.path.join("techpack", d)
+                  if os.path.isdir(dp) and not d.startswith("."):
+                      if not os.path.exists(os.path.join(dp, "Makefile")) and not os.path.exists(os.path.join(dp, "Kbuild")):
+                          print(f"Stubbing empty techpack dir {dp}")
+                          open(os.path.join(dp, "Makefile"), "w").close()
+                          open(os.path.join(dp, "Kconfig"), "w").close()
           for root, _, files in os.walk("."):
               if ".git" in root or "out" in root or "scripts/kconfig/tests" in root: continue
               for f in files:
