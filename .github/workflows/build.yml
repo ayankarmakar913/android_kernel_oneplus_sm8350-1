@@ -91,6 +91,10 @@ jobs:
           done
           sed -i 's/#if IS_ENABLED(CONFIG_QTI_BATTERY_CHARGER)/#if 1/' include/linux/soc/qcom/battery_charger.h
           sed -i 's/^int qpnp_pon_wd_config(bool enable)$/static inline int qpnp_pon_wd_config(bool enable)/' include/linux/input/qpnp-power-on.h
+          if [ -f techpack/display/msm/Makefile ]; then
+            sed -i 's/oplus_lcm_brightness_notify-\$(CONFIG_DRM_LCM_BRIGHTNESS_NOTIFY)/oplus_lcm_brightness_notify-y/' techpack/display/msm/Makefile
+            sed -i 's/obj-\$(CONFIG_DRM_LCM_BRIGHTNESS_NOTIFY) += oplus_lcm_brightness_notify.o/obj-y += oplus_lcm_brightness_notify.o/' techpack/display/msm/Makefile
+          fi
           export PATH="$GITHUB_WORKSPACE/clang/bin:$PATH"
           make O=out ARCH=arm64 CC=clang LLVM=1 LLVM_IAS=1 gki_defconfig vendor/lahaina_QGKI.config
 
