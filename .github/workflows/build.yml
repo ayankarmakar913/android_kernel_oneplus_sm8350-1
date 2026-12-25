@@ -43,6 +43,13 @@ jobs:
           fi
           ln -sfn "$PWD/modules_repo/vendor" "$PWD/vendor"
           ln -sfn "$PWD/modules_repo/device" "$PWD/device"
+          for d in audio camera dataipa display video; do
+            if [ -d "$PWD/modules_repo/kernel/msm-5.4/techpack/$d" ]; then
+              rm -rf "$PWD/kernel/msm-5.4/techpack/$d"
+              cp -a "$PWD/modules_repo/kernel/msm-5.4/techpack/$d" "$PWD/kernel/msm-5.4/techpack/$d"
+            fi
+          done
+          ls -la kernel/msm-5.4/techpack/
           ls -la kernel/msm-5.4/kernel/sched_assist/Kconfig
 
       - name: Download ZyC-Clang toolchain
