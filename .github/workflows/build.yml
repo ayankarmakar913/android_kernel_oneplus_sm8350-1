@@ -51,6 +51,9 @@ jobs:
 
       - name: Configure defconfig (KSU-Next + SUSFS + Droidspaces)
         run: |
+          if [ ! -e kernel/sched_assist/Kconfig ]; then
+            sed -i '/kernel\/sched_assist\/Kconfig/d' init/Kconfig
+          fi
           export PATH="$PWD/clang/bin:$PATH"
           make O=out ARCH=arm64 CC=clang LLVM=1 LLVM_IAS=1 vendor/lahaina-qgki_defconfig || \
           make O=out ARCH=arm64 CC=clang LLVM=1 LLVM_IAS=1 vendor/lahaina_QGKI.config
