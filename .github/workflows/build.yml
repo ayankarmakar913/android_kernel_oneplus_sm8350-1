@@ -102,6 +102,9 @@ jobs:
             -e QRTR \
             -e QRTR_SMD \
             -e QRTR_MHI \
+            -e PINCTRL_MSM \
+            -e RPMSG_QCOM_GLINK_NATIVE \
+            -e QCOM_SUBSYSTEM_RAMDUMP \
             -e KSU \
             -e KSU_SUSFS \
             -e KSU_SUSFS_SUS_PATH \
@@ -153,7 +156,7 @@ jobs:
           done
           echo "Sanity check passed: CONFIG_64BIT=y, CONFIG_NET=y, CONFIG_ARCH_QCOM=y are set."
           echo "--- Key subsystem configs ---"
-          grep -E "^#? ?CONFIG_(QCOM_SMEM|COMMON_CLK_QCOM|QRTR|QRTR_SMD|QRTR_MHI|DRM_MSM|MSM_DRM|QTI_BATTERY_CHARGER)[= ]" out/.config || true
+          grep -E "^#? ?CONFIG_(QCOM_SMEM|COMMON_CLK_QCOM|QRTR|QRTR_SMD|QRTR_MHI|DRM_MSM|MSM_DRM|QTI_BATTERY_CHARGER|PINCTRL_MSM|RPMSG_QCOM_GLINK_NATIVE|QCOM_SUBSYSTEM_RAMDUMP|OPLUS_FEATURE_ONSCREENFINGERPRINT)[= ]" out/.config || true
 
       - name: Build kernel
         working-directory: kernel/msm-5.4
