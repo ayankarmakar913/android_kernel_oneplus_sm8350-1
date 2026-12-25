@@ -109,6 +109,7 @@ jobs:
             -e MSM_PIL \
             -e MSM_PIL_SSR_GENERIC \
             -e OPLUS_FEATURE_MODEM_MINIDUMP \
+            -e DRM_LCM_BRIGHTNESS_NOTIFY \
             -e KSU \
             -e KSU_SUSFS \
             -e KSU_SUSFS_SUS_PATH \
@@ -160,7 +161,7 @@ jobs:
           done
           echo "Sanity check passed: CONFIG_64BIT=y, CONFIG_NET=y, CONFIG_ARCH_QCOM=y are set."
           echo "--- Key subsystem configs ---"
-          grep -E "^#? ?CONFIG_(QCOM_SMEM|COMMON_CLK_QCOM|QRTR|QRTR_SMD|DRM_MSM|PINCTRL_MSM|RPMSG|RPMSG_QCOM_GLINK_SMEM|RPMSG_QCOM_GLINK_NATIVE|MSM_PIL|MSM_PIL_SSR_GENERIC|OPLUS_FEATURE_MODEM_MINIDUMP)[= ]" out/.config || true
+          grep -E "^#? ?CONFIG_(QCOM_SMEM|COMMON_CLK_QCOM|QRTR|QRTR_SMD|DRM_MSM|PINCTRL_MSM|RPMSG|RPMSG_QCOM_GLINK_SMEM|RPMSG_QCOM_GLINK_NATIVE|MSM_PIL|MSM_PIL_SSR_GENERIC|OPLUS_FEATURE_MODEM_MINIDUMP|DRM_LCM_BRIGHTNESS_NOTIFY)[= ]" out/.config || true
 
       - name: Build kernel
         working-directory: kernel/msm-5.4
