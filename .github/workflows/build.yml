@@ -54,7 +54,7 @@ jobs:
           python3 -c '
           import os, re
           for root, _, files in os.walk("."):
-              if ".git" in root or "out" in root: continue
+              if ".git" in root or "out" in root or "scripts/kconfig/tests" in root: continue
               for f in files:
                   if "Kconfig" in f:
                       p = os.path.join(root, f)
@@ -64,7 +64,7 @@ jobs:
                       changed = False
                       for line in lines:
                           m = re.match(r"^\s*source\s+\"([^\"]+)\"", line)
-                          if m and not os.path.exists(m.group(1)):
+                          if m and "$" not in m.group(1) and not os.path.exists(m.group(1)):
                               print(f"Removing broken source {m.group(1)} in {p}")
                               changed = True
                               continue
