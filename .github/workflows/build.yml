@@ -6,7 +6,7 @@ on:
       ksu_branch:
         description: 'KernelSU-Next branch'
         required: false
-        default: 'next'
+        default: 'legacy'
 
 jobs:
   build:
@@ -51,10 +51,7 @@ jobs:
       - name: Integrate KernelSU-Next
         working-directory: kernel/msm-5.4
         run: |
-          curl -LSs "https://raw.githubusercontent.com/KernelSU-Next/KernelSU-Next/next/kernel/setup.sh" | bash -s ${{ github.event.inputs.ksu_branch || 'next' }}
-          if [ ! -f include/linux/pgtable.h ]; then
-            echo '#include <asm/pgtable.h>' > include/linux/pgtable.h
-          fi
+          curl -LSs "https://raw.githubusercontent.com/KernelSU-Next/KernelSU-Next/legacy/kernel/setup.sh" | bash -s ${{ github.event.inputs.ksu_branch || 'legacy' }}
 
       - name: Integrate SUSFS (5.4)
         working-directory: kernel/msm-5.4
