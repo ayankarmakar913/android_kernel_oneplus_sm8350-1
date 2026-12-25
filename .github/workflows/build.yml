@@ -1,0 +1,119 @@
+name: Build OnePlus 9RT Kernel (KSU-Next + SUSFS + Droidspaces)
+
+on:
+  workflow_dispatch:
+    inputs:
+      ksu_branch:
+        description: 'KernelSU-Next branch'
+        required: false
+        default: 'next'
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+
+    steps:
+      - name: Maximize build space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            bc bison build-essential ccache curl flex git \
+            libelf-dev libssl-dev lld python3 unzip wget zip xz-utils kmod cpio
+
+      - name: Checkout kernel source
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Download ZyC-Clang toolchain
+        run: |
+          mkdir -p clang
+          wget -q https://github.com/ZyCromerZ/Clang/releases/download/19.0.0git-20240415-release/Clang-19.0.0git-20240415.tar.gz -O clang.tar.gz
+          tar -xf clang.tar.gz -C clang
+          rm -f clang.tar.gz
+
+      - name: Integrate KernelSU-Next
+        run: |
+          curl -LSs "https://raw.githubusercontent.com/KernelSU-Next/KernelSU-Next/next/kernel/setup.sh" | bash -s ${{ github.event.inputs.ksu_branch || 'next' }}
+
+      - name: Integrate SUSFS (5.4)
+        run: |
+          git clone --depth=1 -b kernel-5.4 https://gitlab.com/simonpunk/susfs4ksu.git susfs4ksu
+          cp -r susfs4ksu/kernel_patches/fs/* fs/
+          cp -r susfs4ksu/kernel_patches/include/linux/* include/linux/
+          patch -p1 --forward --fuzz=3 < susfs4ksu/kernel_patches/50_add_susfs_in_kernel-5.4.patch || true
+
+      - name: Configure defconfig (KSU-Next + SUSFS + Droidspaces)
+        run: |
+          export PATH="$PWD/clang/bin:$PATH"
+          make O=out ARCH=arm64 CC=clang LLVM=1 LLVM_IAS=1 vendor/lahaina-qgki_defconfig || \
+          make O=out ARCH=arm64 CC=clang LLVM=1 LLVM_IAS=1 vendor/lahaina_QGKI.config
+
+          ./scripts/config --file out/.config \
+            -e KSU \
+            -e KSU_SUSFS \
+            -e KSU_SUSFS_SUS_PATH \
+            -e KSU_SUSFS_SUS_MOUNT \
+            -e KSU_SUSFS_AUTO_ADD_SUS_KSU_DEFAULT_MOUNT \
+            -e KSU_SUSFS_AUTO_ADD_SUS_BIND_MOUNT \
+            -e KSU_SUSFS_SUS_KSTAT \
+            -e KSU_SUSFS_TRY_UMOUNT \
+            -e KSU_SUSFS_AUTO_ADD_TRY_UMOUNT_FOR_BIND_MOUNT \
+            -e KSU_SUSFS_SPOOF_UNAME \
+            -e KSU_SUSFS_ENABLE_LOG \
+            -e KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS \
+            -e KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG \
+            -e KSU_SUSFS_OPEN_REDIRECT \
+            -e NAMESPACES \
+            -e UTS_NS \
+            -e IPC_NS \
+            -e USER_NS \
+            -e PID_NS \
+            -e NET_NS \
+            -e CGROUPS \
+            -e CGROUP_CPUACCT \
+            -e CGROUP_DEVICE \
+            -e CGROUP_FREEZER \
+            -e CGROUP_SCHED \
+            -e CPUSETS \
+            -e MEMCG \
+            -e OVERLAY_FS \
+            -e DEVTMPFS \
+            -e DEVTMPFS_MOUNT \
+            -e BRIDGE \
+            -e VETH \
+            -e NETFILTER \
+            -e NF_NAT \
+            -e IP_NF_IPTABLES \
+            -e IP_NF_NAT \
+            -e IP_NF_TARGET_MASQUERADE
+
+          make O=out ARCH=arm64 CC=clang LLVM=1 LLVM_IAS=1 olddefconfig
+
+      - name: Build kernel
+        run: |
+          export PATH="$PWD/clang/bin:$PATH"
+          make -j$(nproc --all) O=out ARCH=arm64 CC=clang LLVM=1 LLVM_IAS=1 \
+            CROSS_COMPILE=aarch64-linux-gnu- \
+            CROSS_COMPILE_ARM32=arm-linux-gnueabi-
+
+      - name: Package with AnyKernel3
+        run: |
+          git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git AnyKernel3
+          cp out/arch/arm64/boot/Image AnyKernel3/
+          if [ -f out/arch/arm64/boot/dtbo.img ]; then cp out/arch/arm64/boot/dtbo.img AnyKernel3/; fi
+          cd AnyKernel3
+          sed -i 's/do.devicecheck=1/do.devicecheck=0/g' anykernel.sh
+          zip -r9 ../OnePlus9RT-KSU-Next-SUSFS-Droidspaces.zip * -x .git README.md *placeholder
+
+      - name: Upload Kernel Zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: OnePlus9RT-KSU-Next-SUSFS-Droidspaces
+          path: OnePlus9RT-KSU-Next-SUSFS-Droidspaces.zip
