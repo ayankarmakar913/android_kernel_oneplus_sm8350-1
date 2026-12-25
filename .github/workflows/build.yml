@@ -51,9 +51,28 @@ jobs:
 
       - name: Configure defconfig (KSU-Next + SUSFS + Droidspaces)
         run: |
-          if [ ! -e kernel/sched_assist/Kconfig ]; then
-            sed -i '/kernel\/sched_assist\/Kconfig/d' init/Kconfig
-          fi
+          python3 -c '
+          import os, re
+          for root, _, files in os.walk("."):
+              if ".git" in root or "out" in root: continue
+              for f in files:
+                  if "Kconfig" in f:
+                      p = os.path.join(root, f)
+                      with open(p, "r", errors="ignore") as fp:
+                          lines = fp.readlines()
+                      new_lines = []
+                      changed = False
+                      for line in lines:
+                          m = re.match(r"^\s*source\s+\"([^\"]+)\"", line)
+                          if m and not os.path.exists(m.group(1)):
+                              print(f"Removing broken source {m.group(1)} in {p}")
+                              changed = True
+                              continue
+                          new_lines.append(line)
+                      if changed:
+                          with open(p, "w") as fp:
+                              fp.writelines(new_lines)
+          '
           export PATH="$PWD/clang/bin:$PATH"
           make O=out ARCH=arm64 CC=clang LLVM=1 LLVM_IAS=1 vendor/lahaina-qgki_defconfig || \
           make O=out ARCH=arm64 CC=clang LLVM=1 LLVM_IAS=1 vendor/lahaina_QGKI.config
