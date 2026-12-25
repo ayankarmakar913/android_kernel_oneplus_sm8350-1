@@ -52,6 +52,9 @@ jobs:
         working-directory: kernel/msm-5.4
         run: |
           curl -LSs "https://raw.githubusercontent.com/KernelSU-Next/KernelSU-Next/next/kernel/setup.sh" | bash -s ${{ github.event.inputs.ksu_branch || 'next' }}
+          if [ ! -f include/linux/pgtable.h ]; then
+            echo '#include <asm/pgtable.h>' > include/linux/pgtable.h
+          fi
 
       - name: Integrate SUSFS (5.4)
         working-directory: kernel/msm-5.4
