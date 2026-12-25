@@ -30,6 +30,16 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 1
+          path: kernel/msm-5.4
+
+      - name: Checkout OnePlus SM8350 modules & devicetree (vendor/oplus)
+        run: |
+          git clone --depth=1 -b oneplus/sm8350_b_16.0.0_oneplus9rt \
+            https://github.com/Chippa-a/android_kernel_modules_and_devicetree_oneplus_sm8350.git \
+            modules_repo
+          ln -sfn "$PWD/modules_repo/vendor" "$PWD/vendor"
+          ln -sfn "$PWD/modules_repo/device" "$PWD/device"
+          ls -la kernel/msm-5.4/kernel/sched_assist/Kconfig
 
       - name: Download ZyC-Clang toolchain
         run: |
@@ -39,10 +49,12 @@ jobs:
           rm -f clang.tar.gz
 
       - name: Integrate KernelSU-Next
+        working-directory: kernel/msm-5.4
         run: |
           curl -LSs "https://raw.githubusercontent.com/KernelSU-Next/KernelSU-Next/next/kernel/setup.sh" | bash -s ${{ github.event.inputs.ksu_branch || 'next' }}
 
       - name: Integrate SUSFS (5.4)
+        working-directory: kernel/msm-5.4
         run: |
           git clone --depth=1 -b kernel-5.4 https://gitlab.com/simonpunk/susfs4ksu.git susfs4ksu
           cp -r susfs4ksu/kernel_patches/fs/* fs/
@@ -50,21 +62,10 @@ jobs:
           patch -p1 --forward --fuzz=3 < susfs4ksu/kernel_patches/50_add_susfs_in_kernel-5.4.patch || true
 
       - name: Configure defconfig (KSU-Next + SUSFS + Droidspaces)
+        working-directory: kernel/msm-5.4
         run: |
           python3 -c '
-          import os, re
-          for root, dirs, files in os.walk("."):
-              if ".git" in root or "out" in root or "scripts/kconfig/tests" in root: continue
-              for name in list(dirs) + list(files):
-                  p = os.path.join(root, name)
-                  if os.path.islink(p) and not os.path.exists(p):
-                      target = os.readlink(p)
-                      if target.endswith("/") or not os.path.splitext(target)[1]:
-                          print(f"Stubbing broken dir symlink {p} -> {target}")
-                          os.unlink(p)
-                          os.makedirs(p, exist_ok=True)
-                          open(os.path.join(p, "Makefile"), "w").close()
-                          open(os.path.join(p, "Kconfig"), "w").close()
+          import os
           if os.path.isdir("techpack"):
               for d in os.listdir("techpack"):
                   dp = os.path.join("techpack", d)
@@ -73,31 +74,11 @@ jobs:
                           print(f"Stubbing empty techpack dir {dp}")
                           open(os.path.join(dp, "Makefile"), "w").close()
                           open(os.path.join(dp, "Kconfig"), "w").close()
-          for root, _, files in os.walk("."):
-              if ".git" in root or "out" in root or "scripts/kconfig/tests" in root: continue
-              for f in files:
-                  if "Kconfig" in f:
-                      p = os.path.join(root, f)
-                      with open(p, "r", errors="ignore") as fp:
-                          lines = fp.readlines()
-                      new_lines = []
-                      changed = False
-                      for line in lines:
-                          m = re.match(r"^\s*source\s+\"([^\"]+)\"", line)
-                          if m and "$" not in m.group(1) and not os.path.exists(m.group(1)):
-                              print(f"Removing broken source {m.group(1)} in {p}")
-                              changed = True
-                              continue
-                          new_lines.append(line)
-                      if changed:
-                          with open(p, "w") as fp:
-                              fp.writelines(new_lines)
           '
-          # Normalize CRLF line endings in known Kconfig files to silence warnings
           for f in mm/damon/Kconfig net/oplus_nwpower/Kconfig; do
             [ -f "$f" ] && sed -i 's/\r$//' "$f"
           done
-          export PATH="$PWD/clang/bin:$PATH"
+          export PATH="$GITHUB_WORKSPACE/clang/bin:$PATH"
           make O=out ARCH=arm64 CC=clang LLVM=1 LLVM_IAS=1 gki_defconfig vendor/lahaina_QGKI.config
 
           ./scripts/config --file out/.config \
@@ -142,6 +123,7 @@ jobs:
           make O=out ARCH=arm64 CC=clang LLVM=1 LLVM_IAS=1 olddefconfig
 
       - name: Sanity check out/.config
+        working-directory: kernel/msm-5.4
         run: |
           for cfg in CONFIG_64BIT=y CONFIG_NET=y CONFIG_ARCH_QCOM=y; do
             if ! grep -qx "$cfg" out/.config; then
@@ -152,20 +134,22 @@ jobs:
           echo "Sanity check passed: CONFIG_64BIT=y, CONFIG_NET=y, CONFIG_ARCH_QCOM=y are set."
 
       - name: Build kernel
+        working-directory: kernel/msm-5.4
         run: |
-          export PATH="$PWD/clang/bin:$PATH"
+          export PATH="$GITHUB_WORKSPACE/clang/bin:$PATH"
           make -j$(nproc --all) O=out ARCH=arm64 CC=clang LLVM=1 LLVM_IAS=1 \
             CROSS_COMPILE=aarch64-linux-gnu- \
             CROSS_COMPILE_ARM32=arm-linux-gnueabi-
 
       - name: Package with AnyKernel3
+        working-directory: kernel/msm-5.4
         run: |
           git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git AnyKernel3
           cp out/arch/arm64/boot/Image AnyKernel3/
           if [ -f out/arch/arm64/boot/dtbo.img ]; then cp out/arch/arm64/boot/dtbo.img AnyKernel3/; fi
           cd AnyKernel3
           sed -i 's/do.devicecheck=1/do.devicecheck=0/g' anykernel.sh
-          zip -r9 ../OnePlus9RT-KSU-Next-SUSFS-Droidspaces.zip * -x .git README.md *placeholder
+          zip -r9 "$GITHUB_WORKSPACE/OnePlus9RT-KSU-Next-SUSFS-Droidspaces.zip" * -x .git README.md *placeholder
 
       - name: Upload Kernel Zip
         uses: actions/upload-artifact@v4
