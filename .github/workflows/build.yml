@@ -80,7 +80,7 @@ jobs:
           done
           sed -i 's/#if IS_ENABLED(CONFIG_QTI_BATTERY_CHARGER)/#if 1/' include/linux/soc/qcom/battery_charger.h
           if [ -f drivers/soc/oplus/system/qcom_pmicwd/qcom_pwkpwr.c ]; then
-            sed -i --follow-symlinks 's/\bint qpnp_pon_wd_config/__weak int qpnp_pon_wd_config/' drivers/soc/oplus/system/qcom_pmicwd/qcom_pwkpwr.c
+            sed -i --follow-symlinks 's/qpnp_pon_wd_config/qpnp_pon_wd_config_dup/g' drivers/soc/oplus/system/qcom_pmicwd/qcom_pwkpwr.c
           fi
           export PATH="$GITHUB_WORKSPACE/clang/bin:$PATH"
           make O=out ARCH=arm64 CC=clang LLVM=1 LLVM_IAS=1 gki_defconfig vendor/lahaina_QGKI.config
