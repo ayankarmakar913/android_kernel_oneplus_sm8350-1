@@ -82,7 +82,7 @@ jobs:
           make O=out ARCH=arm64 CC=clang LLVM=1 LLVM_IAS=1 gki_defconfig vendor/lahaina_QGKI.config
 
           ./scripts/config --file out/.config \
-            -d CORESIGHT_BYTE_CNTR \
+            -d CORESIGHT \
             -e KSU \
             -e KSU_SUSFS \
             -e KSU_SUSFS_SUS_PATH \
