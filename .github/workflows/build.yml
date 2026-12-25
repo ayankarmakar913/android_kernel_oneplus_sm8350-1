@@ -53,6 +53,18 @@ jobs:
         run: |
           python3 -c '
           import os, re
+          for root, dirs, files in os.walk("."):
+              if ".git" in root or "out" in root or "scripts/kconfig/tests" in root: continue
+              for name in list(dirs) + list(files):
+                  p = os.path.join(root, name)
+                  if os.path.islink(p) and not os.path.exists(p):
+                      target = os.readlink(p)
+                      if target.endswith("/") or not os.path.splitext(target)[1]:
+                          print(f"Stubbing broken dir symlink {p} -> {target}")
+                          os.unlink(p)
+                          os.makedirs(p, exist_ok=True)
+                          open(os.path.join(p, "Makefile"), "w").close()
+                          open(os.path.join(p, "Kconfig"), "w").close()
           for root, _, files in os.walk("."):
               if ".git" in root or "out" in root or "scripts/kconfig/tests" in root: continue
               for f in files:
