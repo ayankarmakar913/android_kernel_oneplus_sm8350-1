@@ -78,6 +78,7 @@ jobs:
           for f in mm/damon/Kconfig net/oplus_nwpower/Kconfig; do
             [ -f "$f" ] && sed -i 's/\r$//' "$f"
           done
+          sed -i 's/#if IS_ENABLED(CONFIG_QTI_BATTERY_CHARGER)/#if 1/' include/linux/soc/qcom/battery_charger.h
           export PATH="$GITHUB_WORKSPACE/clang/bin:$PATH"
           make O=out ARCH=arm64 CC=clang LLVM=1 LLVM_IAS=1 gki_defconfig vendor/lahaina_QGKI.config
 
