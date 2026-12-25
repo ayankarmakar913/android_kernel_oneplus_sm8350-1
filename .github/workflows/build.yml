@@ -34,9 +34,13 @@ jobs:
 
       - name: Checkout OnePlus SM8350 modules & devicetree (vendor/oplus)
         run: |
-          git clone --depth=1 -b oneplus/sm8350_b_16.0.0_oneplus9rt \
+          if ! git clone --depth=1 -b oneplus/sm8350_b_16.0.0_oneplus9rt \
             https://github.com/Chippa-a/android_kernel_modules_and_devicetree_oneplus_sm8350.git \
-            modules_repo
+            modules_repo; then
+            git clone --depth=1 \
+              https://github.com/Chippa-a/android_kernel_modules_and_devicetree_oneplus_sm8350.git \
+              modules_repo
+          fi
           ln -sfn "$PWD/modules_repo/vendor" "$PWD/vendor"
           ln -sfn "$PWD/modules_repo/device" "$PWD/device"
           ls -la kernel/msm-5.4/kernel/sched_assist/Kconfig
@@ -86,6 +90,11 @@ jobs:
           ./scripts/config --file out/.config \
             -d CORESIGHT \
             -e QTI_BATTERY_CHARGER \
+            -e QCOM_SMEM \
+            -e COMMON_CLK_QCOM \
+            -e QRTR \
+            -e QRTR_SMD \
+            -e QRTR_MHI \
             -e KSU \
             -e KSU_SUSFS \
             -e KSU_SUSFS_SUS_PATH \
@@ -136,6 +145,8 @@ jobs:
             fi
           done
           echo "Sanity check passed: CONFIG_64BIT=y, CONFIG_NET=y, CONFIG_ARCH_QCOM=y are set."
+          echo "--- Key subsystem configs ---"
+          grep -E "^#? ?CONFIG_(QCOM_SMEM|COMMON_CLK_QCOM|QRTR|QRTR_SMD|QRTR_MHI|DRM_MSM|MSM_DRM|QTI_BATTERY_CHARGER)[= ]" out/.config || true
 
       - name: Build kernel
         working-directory: kernel/msm-5.4
