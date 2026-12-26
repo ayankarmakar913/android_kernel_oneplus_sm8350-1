@@ -1,0 +1,181 @@
+name: Build OnePlus 9RT Stock Baseline (No KSU/SUSFS/Droidspaces)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+
+    steps:
+      - name: Maximize build space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            bc bison build-essential ccache curl flex git \
+            gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi \
+            libelf-dev libssl-dev lld python3 unzip wget zip xz-utils kmod cpio
+
+      - name: Checkout kernel source
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          path: kernel/msm-5.4
+
+      - name: Checkout OnePlus SM8350 modules & devicetree (vendor/oplus)
+        run: |
+          if ! git clone --depth=1 -b oneplus/sm8350_b_16.0.0_oneplus9rt \
+            https://github.com/Chippa-a/android_kernel_modules_and_devicetree_oneplus_sm8350.git \
+            modules_repo; then
+            git clone --depth=1 \
+              https://github.com/Chippa-a/android_kernel_modules_and_devicetree_oneplus_sm8350.git \
+              modules_repo
+          fi
+          ln -sfn "$PWD/modules_repo/vendor" "$PWD/vendor"
+          ln -sfn "$PWD/modules_repo/device" "$PWD/device"
+          for d in audio camera dataipa display video; do
+            if [ -d "$PWD/modules_repo/kernel/msm-5.4/techpack/$d" ]; then
+              rm -rf "$PWD/kernel/msm-5.4/techpack/$d"
+              cp -a "$PWD/modules_repo/kernel/msm-5.4/techpack/$d" "$PWD/kernel/msm-5.4/techpack/$d"
+            fi
+          done
+          ls -la kernel/msm-5.4/techpack/
+          ls -la kernel/msm-5.4/kernel/sched_assist/Kconfig
+
+      - name: Download Android Clang 11.0.2 (r383902b1)
+        run: |
+          mkdir -p clang
+          wget -q "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/tags/android-11.0.0_r33/clang-r383902b1.tar.gz" -O clang.tar.gz
+          tar -xf clang.tar.gz -C clang
+          rm -f clang.tar.gz
+          "$PWD/clang/bin/clang" --version
+
+      - name: Configure defconfig (pure lahaina-qgki baseline)
+        working-directory: kernel/msm-5.4
+        run: |
+          python3 -c '
+          import os
+          if os.path.isdir("techpack"):
+              for d in os.listdir("techpack"):
+                  dp = os.path.join("techpack", d)
+                  if os.path.isdir(dp) and not d.startswith("."):
+                      if not os.path.exists(os.path.join(dp, "Makefile")) and not os.path.exists(os.path.join(dp, "Kbuild")):
+                          print(f"Stubbing empty techpack dir {dp}")
+                          open(os.path.join(dp, "Makefile"), "w").close()
+                          open(os.path.join(dp, "Kconfig"), "w").close()
+          '
+          for f in mm/damon/Kconfig net/oplus_nwpower/Kconfig; do
+            [ -f "$f" ] && sed -i 's/\r$//' "$f"
+          done
+          sed -i 's/#if IS_ENABLED(CONFIG_QTI_BATTERY_CHARGER)/#if 1/' include/linux/soc/qcom/battery_charger.h
+          sed -i 's/^int qpnp_pon_wd_config(bool enable)$/static inline int qpnp_pon_wd_config(bool enable)/' include/linux/input/qpnp-power-on.h
+          if [ -f techpack/display/msm/Makefile ]; then
+            sed -i 's/oplus_lcm_brightness_notify-\$(CONFIG_DRM_LCM_BRIGHTNESS_NOTIFY)/oplus_lcm_brightness_notify-y/' techpack/display/msm/Makefile
+            sed -i 's/obj-\$(CONFIG_DRM_LCM_BRIGHTNESS_NOTIFY) += oplus_lcm_brightness_notify.o/obj-y += oplus_lcm_brightness_notify.o/' techpack/display/msm/Makefile
+          fi
+
+          export PATH="$GITHUB_WORKSPACE/clang/bin:$PATH"
+          ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- CC=clang CLANG_TRIPLE=aarch64-linux-gnu- \
+            bash ./scripts/gki/generate_defconfig.sh vendor/lahaina-qgki_defconfig
+
+          make O=out ARCH=arm64 CC=clang LLVM=1 LLVM_IAS=1 vendor/lahaina-qgki_defconfig
+
+          ./scripts/config --file out/.config \
+            -e BUILD_ARM64_DT_OVERLAY \
+            -e OPLUS_SYSTEM_KERNEL_QCOM \
+            -e SECTION_MISMATCH_WARN_ONLY \
+            --set-str LOCALVERSION "-qgki" \
+            -e LTO_CLANG \
+            -e CFI_CLANG \
+            -e SHADOW_CALL_STACK \
+            -e PSTORE \
+            -e PSTORE_CONSOLE \
+            -e PSTORE_PMSG \
+            -e PSTORE_RAM \
+            -d CORESIGHT
+
+          make O=out ARCH=arm64 CC=clang LLVM=1 LLVM_IAS=1 olddefconfig
+
+      - name: Sanity check & inspect key configs
+        working-directory: kernel/msm-5.4
+        run: |
+          for cfg in CONFIG_64BIT=y CONFIG_NET=y CONFIG_ARCH_QCOM=y CONFIG_OPLUS_SYSTEM_KERNEL_QCOM=y; do
+            if ! grep -qx "$cfg" out/.config; then
+              echo "::error::Missing required config entry '$cfg' in out/.config!"
+              exit 1
+            fi
+          done
+          echo "Sanity check passed."
+          if [ -f arch/arm64/configs/vendor/stock_oos16_defconfig ]; then
+            echo "--- Diff against stock_oos16_defconfig (key prefixes) ---"
+            diff -u <(grep -E "^CONFIG_(QCOM_|MSM_|PM|DRM_|SCSI_UFS|OPLUS_)" arch/arm64/configs/vendor/stock_oos16_defconfig | sort) \
+                    <(grep -E "^CONFIG_(QCOM_|MSM_|PM|DRM_|SCSI_UFS|OPLUS_)" out/.config | sort) | head -n 120 || true
+          else
+            echo "--- Key subsystem configs (stock_oos16_defconfig not in repo) ---"
+            grep -E "^CONFIG_(QCOM_|MSM_|PM|DRM_|SCSI_UFS|OPLUS_).*=[ym]$" out/.config | head -n 120 || true
+          fi
+          echo "--- Toolchain & PSTORE configs ---"
+          grep -E "^#? ?CONFIG_(LOCALVERSION|LTO_CLANG|CFI_CLANG|SHADOW_CALL_STACK|PSTORE|PSTORE_CONSOLE|PSTORE_PMSG|PSTORE_RAM)[= ]" out/.config || true
+
+      - name: Build kernel
+        working-directory: kernel/msm-5.4
+        run: |
+          export PATH="$GITHUB_WORKSPACE/clang/bin:$PATH"
+          make -j$(nproc --all) O=out ARCH=arm64 CC=clang LLVM=1 LLVM_IAS=1 \
+            CROSS_COMPILE=aarch64-linux-gnu- \
+            CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
+            KCFLAGS="-Wno-error=strict-prototypes -Wno-error=implicit-int -Wno-error=implicit-function-declaration -Wno-error=incompatible-function-pointer-types -Wno-error"
+
+      - name: Package with AnyKernel3
+        working-directory: kernel/msm-5.4
+        run: |
+          git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git AnyKernel3
+          cp out/arch/arm64/boot/Image AnyKernel3/Image
+          cat <<'EOF' > AnyKernel3/anykernel.sh
+          ### AnyKernel3 Ramdisk Mod Script
+          ## osm0sis @ xda-developers
+
+          ### AnyKernel setup
+          properties() { '
+          kernel.string=OnePlus9RT-Stock-Baseline
+          do.devicecheck=0
+          do.modules=0
+          do.systemless=1
+          do.cleanup=1
+          do.cleanuponabort=0
+          device.name1=martini
+          device.name2=OP516FL1
+          device.name3=OnePlus9RT
+          device.name4=MT2111
+          device.name5=MT2110
+          supported.versions=
+          supported.patchlevels=
+          supported.vendorpatchlevels=
+          '; } # end properties
+
+          ### AnyKernel install
+          BLOCK=auto;
+          IS_SLOT_DEVICE=1;
+          RAMDISK_COMPRESSION=auto;
+          PATCH_VBMETA_FLAG=auto;
+
+          . tools/ak3-core.sh;
+
+          split_boot;
+          flash_boot;
+          ## end install
+          EOF
+          cd AnyKernel3
+          zip -r9 "$GITHUB_WORKSPACE/OnePlus9RT-Stock-Baseline.zip" * -x .git README.md *placeholder
+
+      - name: Upload Kernel Zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: OnePlus9RT-Stock-Baseline
+          path: OnePlus9RT-Stock-Baseline.zip
