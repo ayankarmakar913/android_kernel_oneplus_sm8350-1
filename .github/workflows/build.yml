@@ -72,7 +72,7 @@ jobs:
           cp -r susfs4ksu/kernel_patches/include/linux/* include/linux/
           patch -p1 --forward --fuzz=3 < susfs4ksu/kernel_patches/50_add_susfs_in_kernel-5.4.patch || true
 
-      - name: Configure defconfig (KSU-Next + SUSFS + Droidspaces)
+      - name: Configure defconfig (official lahaina-qgki + KSU-Next + SUSFS + Droidspaces)
         working-directory: kernel/msm-5.4
         run: |
           python3 -c '
@@ -95,25 +95,17 @@ jobs:
             sed -i 's/oplus_lcm_brightness_notify-\$(CONFIG_DRM_LCM_BRIGHTNESS_NOTIFY)/oplus_lcm_brightness_notify-y/' techpack/display/msm/Makefile
             sed -i 's/obj-\$(CONFIG_DRM_LCM_BRIGHTNESS_NOTIFY) += oplus_lcm_brightness_notify.o/obj-y += oplus_lcm_brightness_notify.o/' techpack/display/msm/Makefile
           fi
+
           export PATH="$GITHUB_WORKSPACE/clang/bin:$PATH"
-          make O=out ARCH=arm64 CC=clang LLVM=1 LLVM_IAS=1 gki_defconfig vendor/lahaina_QGKI.config
+          ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- CC=clang CLANG_TRIPLE=aarch64-linux-gnu- \
+            bash ./scripts/gki/generate_defconfig.sh vendor/lahaina-qgki_defconfig
+
+          make O=out ARCH=arm64 CC=clang LLVM=1 LLVM_IAS=1 vendor/lahaina-qgki_defconfig
 
           ./scripts/config --file out/.config \
+            -e BUILD_ARM64_DT_OVERLAY \
+            -e OPLUS_SYSTEM_KERNEL_QCOM \
             -d CORESIGHT \
-            -e QTI_BATTERY_CHARGER \
-            -e QCOM_SMEM \
-            -e COMMON_CLK_QCOM \
-            -e QRTR \
-            -e QRTR_SMD \
-            -e QRTR_MHI \
-            -e PINCTRL_MSM \
-            -e RPMSG \
-            -e RPMSG_QCOM_GLINK_SMEM \
-            -e RPMSG_QCOM_GLINK_NATIVE \
-            -e MSM_PIL \
-            -e MSM_PIL_SSR_GENERIC \
-            -e OPLUS_FEATURE_MODEM_MINIDUMP \
-            -e DRM_LCM_BRIGHTNESS_NOTIFY \
             -e KSU \
             -e KSU_SUSFS \
             -e KSU_SUSFS_SUS_PATH \
@@ -157,15 +149,15 @@ jobs:
       - name: Sanity check out/.config
         working-directory: kernel/msm-5.4
         run: |
-          for cfg in CONFIG_64BIT=y CONFIG_NET=y CONFIG_ARCH_QCOM=y; do
+          for cfg in CONFIG_64BIT=y CONFIG_NET=y CONFIG_ARCH_QCOM=y CONFIG_OPLUS_SYSTEM_KERNEL_QCOM=y; do
             if ! grep -qx "$cfg" out/.config; then
               echo "::error::Missing required config entry '$cfg' in out/.config!"
               exit 1
             fi
           done
-          echo "Sanity check passed: CONFIG_64BIT=y, CONFIG_NET=y, CONFIG_ARCH_QCOM=y are set."
+          echo "Sanity check passed."
           echo "--- Key subsystem configs ---"
-          grep -E "^#? ?CONFIG_(QCOM_SMEM|COMMON_CLK_QCOM|QRTR|QRTR_SMD|DRM_MSM|PINCTRL_MSM|RPMSG|RPMSG_QCOM_GLINK_SMEM|RPMSG_QCOM_GLINK_NATIVE|MSM_PIL|MSM_PIL_SSR_GENERIC|OPLUS_FEATURE_MODEM_MINIDUMP|DRM_LCM_BRIGHTNESS_NOTIFY)[= ]" out/.config || true
+          grep -E "^#? ?CONFIG_(QCOM_SMEM|COMMON_CLK_QCOM|QRTR|QRTR_SMD|DRM_MSM|PINCTRL_MSM|RPMSG|RPMSG_QCOM_GLINK_SMEM|RPMSG_QCOM_GLINK_NATIVE|MSM_PIL|MSM_PIL_SSR_GENERIC|OPLUS_FEATURE_MODEM_MINIDUMP|OPLUS_SYSTEM_KERNEL_QCOM|BUILD_ARM64_DT_OVERLAY|LTO_CLANG|CFI_CLANG|SHADOW_CALL_STACK)[= ]" out/.config || true
 
       - name: Build kernel
         working-directory: kernel/msm-5.4
@@ -174,17 +166,49 @@ jobs:
           make -j$(nproc --all) O=out ARCH=arm64 CC=clang LLVM=1 LLVM_IAS=1 \
             CROSS_COMPILE=aarch64-linux-gnu- \
             CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
-            LDFLAGS_vmlinux="-z muldefs" \
             KCFLAGS="-Wno-error=strict-prototypes -Wno-error=implicit-int -Wno-error=implicit-function-declaration -Wno-error=incompatible-function-pointer-types -Wno-error"
 
       - name: Package with AnyKernel3
         working-directory: kernel/msm-5.4
         run: |
           git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git AnyKernel3
-          cp out/arch/arm64/boot/Image AnyKernel3/
-          if [ -f out/arch/arm64/boot/dtbo.img ]; then cp out/arch/arm64/boot/dtbo.img AnyKernel3/; fi
+          # Stock OOS 16 boot image is HEADER_VER [3], KERNEL_FMT [raw], PAGESIZE [4096]
+          cp out/arch/arm64/boot/Image AnyKernel3/Image
+          cat <<'EOF' > AnyKernel3/anykernel.sh
+          ### AnyKernel3 Ramdisk Mod Script
+          ## osm0sis @ xda-developers
+
+          ### AnyKernel setup
+          properties() { '
+          kernel.string=OnePlus9RT-KSU-Next-SUSFS-Droidspaces
+          do.devicecheck=0
+          do.modules=0
+          do.systemless=1
+          do.cleanup=1
+          do.cleanuponabort=0
+          device.name1=martini
+          device.name2=OP516FL1
+          device.name3=OnePlus9RT
+          device.name4=MT2111
+          device.name5=MT2110
+          supported.versions=
+          supported.patchlevels=
+          supported.vendorpatchlevels=
+          '; } # end properties
+
+          ### AnyKernel install
+          BLOCK=auto;
+          IS_SLOT_DEVICE=1;
+          RAMDISK_COMPRESSION=auto;
+          PATCH_VBMETA_FLAG=auto;
+
+          . tools/ak3-core.sh;
+
+          split_boot;
+          flash_boot;
+          ## end install
+          EOF
           cd AnyKernel3
-          sed -i 's/do.devicecheck=1/do.devicecheck=0/g' anykernel.sh
           zip -r9 "$GITHUB_WORKSPACE/OnePlus9RT-KSU-Next-SUSFS-Droidspaces.zip" * -x .git README.md *placeholder
 
       - name: Upload Kernel Zip
