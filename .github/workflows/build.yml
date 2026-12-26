@@ -24,6 +24,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y \
             bc bison build-essential ccache curl flex git \
+            gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi \
             libelf-dev libssl-dev lld python3 unzip wget zip xz-utils kmod cpio
 
       - name: Checkout kernel source
@@ -52,12 +53,14 @@ jobs:
           ls -la kernel/msm-5.4/techpack/
           ls -la kernel/msm-5.4/kernel/sched_assist/Kconfig
 
-      - name: Download ZyC-Clang toolchain
+      - name: Download Android Clang 11.0.2 (r383902b1)
         run: |
           mkdir -p clang
-          wget -q https://github.com/ZyCromerZ/Clang/releases/download/19.0.0git-20240415-release/Clang-19.0.0git-20240415.tar.gz -O clang.tar.gz
+          wget -q "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/tags/android-11.0.0_r33/clang-r383902b1.tar.gz" -O clang.tar.gz
           tar -xf clang.tar.gz -C clang
           rm -f clang.tar.gz
+          clang_bin="$PWD/clang/bin/clang"
+          "$clang_bin" --version
 
       - name: Integrate KernelSU-Next
         working-directory: kernel/msm-5.4
@@ -106,6 +109,14 @@ jobs:
             -e BUILD_ARM64_DT_OVERLAY \
             -e OPLUS_SYSTEM_KERNEL_QCOM \
             -e SECTION_MISMATCH_WARN_ONLY \
+            --set-str LOCALVERSION "-qgki" \
+            -e LTO_CLANG \
+            -e CFI_CLANG \
+            -e SHADOW_CALL_STACK \
+            -e PSTORE \
+            -e PSTORE_CONSOLE \
+            -e PSTORE_PMSG \
+            -e PSTORE_RAM \
             -d CORESIGHT \
             -e KSU \
             -e KSU_SUSFS \
@@ -158,7 +169,7 @@ jobs:
           done
           echo "Sanity check passed."
           echo "--- Key subsystem configs ---"
-          grep -E "^#? ?CONFIG_(QCOM_SMEM|COMMON_CLK_QCOM|QRTR|QRTR_SMD|DRM_MSM|PINCTRL_MSM|RPMSG|RPMSG_QCOM_GLINK_SMEM|RPMSG_QCOM_GLINK_NATIVE|MSM_PIL|MSM_PIL_SSR_GENERIC|OPLUS_FEATURE_MODEM_MINIDUMP|OPLUS_SYSTEM_KERNEL_QCOM|BUILD_ARM64_DT_OVERLAY|LTO_CLANG|CFI_CLANG|SHADOW_CALL_STACK)[= ]" out/.config || true
+          grep -E "^#? ?CONFIG_(QCOM_SMEM|COMMON_CLK_QCOM|QRTR|QRTR_SMD|DRM_MSM|PINCTRL_MSM|RPMSG|RPMSG_QCOM_GLINK_SMEM|RPMSG_QCOM_GLINK_NATIVE|MSM_PIL|MSM_PIL_SSR_GENERIC|OPLUS_FEATURE_MODEM_MINIDUMP|OPLUS_SYSTEM_KERNEL_QCOM|BUILD_ARM64_DT_OVERLAY|LOCALVERSION|LTO_CLANG|CFI_CLANG|SHADOW_CALL_STACK|PSTORE|PSTORE_CONSOLE|PSTORE_PMSG|PSTORE_RAM)[= ]" out/.config || true
 
       - name: Build kernel
         working-directory: kernel/msm-5.4
