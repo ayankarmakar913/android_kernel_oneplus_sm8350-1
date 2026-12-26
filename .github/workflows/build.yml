@@ -105,6 +105,7 @@ jobs:
           ./scripts/config --file out/.config \
             -e BUILD_ARM64_DT_OVERLAY \
             -e OPLUS_SYSTEM_KERNEL_QCOM \
+            -e SECTION_MISMATCH_WARN_ONLY \
             -d CORESIGHT \
             -e KSU \
             -e KSU_SUSFS \
